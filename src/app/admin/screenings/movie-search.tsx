@@ -10,12 +10,20 @@ type SelectedMovie = {
   posterPath: string | null;
 };
 
-export function MovieSearch({ defaultMovie }: { defaultMovie?: SelectedMovie | null }) {
+export function MovieSearch({
+  defaultMovie,
+}: {
+  defaultMovie?: SelectedMovie | null;
+}) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<TmdbSearchResult[]>([]);
-  const [selected, setSelected] = useState<SelectedMovie | null>(defaultMovie ?? null);
+  const [selected, setSelected] = useState<SelectedMovie | null>(
+    defaultMovie ?? null,
+  );
   const [loading, setLoading] = useState(false);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
 
   useEffect(() => {
     if (!query.trim()) return;
@@ -23,7 +31,9 @@ export function MovieSearch({ defaultMovie }: { defaultMovie?: SelectedMovie | n
     debounceRef.current = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/tmdb/search?q=${encodeURIComponent(query)}`);
+        const res = await fetch(
+          `/api/tmdb/search?q=${encodeURIComponent(query)}`,
+        );
         const data: TmdbSearchResult[] = await res.json();
         setResults(data);
       } finally {
@@ -37,7 +47,9 @@ export function MovieSearch({ defaultMovie }: { defaultMovie?: SelectedMovie | n
 
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Film (TMDB)</span>
+      <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+        Film (TMDB)
+      </span>
       <input type="hidden" name="tmdbId" value={selected?.tmdbId ?? ""} />
 
       {selected && (
@@ -51,7 +63,9 @@ export function MovieSearch({ defaultMovie }: { defaultMovie?: SelectedMovie | n
               className="rounded"
             />
           )}
-          <span className="flex-1 text-sm text-zinc-950 dark:text-zinc-50">{selected.title}</span>
+          <span className="flex-1 text-sm text-zinc-950 dark:text-zinc-50">
+            {selected.title}
+          </span>
           <button
             type="button"
             onClick={() => setSelected(null)}
@@ -71,7 +85,9 @@ export function MovieSearch({ defaultMovie }: { defaultMovie?: SelectedMovie | n
             placeholder="Filmtitel suchen…"
             className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-950 outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
           />
-          {loading && <p className="text-xs text-zinc-500 dark:text-zinc-400">Suche…</p>}
+          {loading && (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Suche…</p>
+          )}
           {visibleResults.length > 0 && (
             <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto rounded-md border border-zinc-200 p-1 dark:border-zinc-800">
               {visibleResults.map((r) => (
@@ -79,7 +95,11 @@ export function MovieSearch({ defaultMovie }: { defaultMovie?: SelectedMovie | n
                   <button
                     type="button"
                     onClick={() => {
-                      setSelected({ tmdbId: r.tmdbId, title: r.title, posterPath: r.posterPath });
+                      setSelected({
+                        tmdbId: r.tmdbId,
+                        title: r.title,
+                        posterPath: r.posterPath,
+                      });
                       setQuery("");
                       setResults([]);
                     }}
@@ -97,7 +117,9 @@ export function MovieSearch({ defaultMovie }: { defaultMovie?: SelectedMovie | n
                       <div className="h-12 w-8 rounded bg-zinc-200 dark:bg-zinc-800" />
                     )}
                     <div>
-                      <p className="text-sm text-zinc-950 dark:text-zinc-50">{r.title}</p>
+                      <p className="text-sm text-zinc-950 dark:text-zinc-50">
+                        {r.title}
+                      </p>
                       {r.releaseDate && (
                         <p className="text-xs text-zinc-500 dark:text-zinc-400">
                           {r.releaseDate.slice(0, 4)}

@@ -31,6 +31,7 @@ model User {
   createdAt    DateTime @default(now())
 
   screenings Screening[] @relation("CreatedBy")
+  ratings    Rating[]
 }
 
 model Movie {
@@ -62,13 +63,35 @@ model Screening {
   notes       String?
 
   // Vom Kino ca. 1 Woche später veröffentlichte Publikumsbewertung, drei
-  // Kategorien (Gut/So lala/Hundsmiserabel), jeweils 0-100.
+  // Kategorien (Gut/So lala/Hundsmiserabel). Entweder als Prozent (0-100)
+  // oder als absolute Stimmenanzahl eingetragen - nie beides gleichzeitig.
   officialGutPercent            Int?
   officialSoLalaPercent         Int?
   officialHundsmiserabelPercent Int?
+  officialGutCount              Int?
+  officialSoLalaCount           Int?
+  officialHundsmiserabelCount   Int?
+
+  ratings Rating[]
 
   createdAt DateTime @default(now())
 
   @@index([date])
   @@index([type])
+}
+
+// Note eines Gruppenmitglieds (nur für Vorstellungen ab 2027).
+// points = Note x 10, also 0-100 für 0,0-10,0.
+model Rating {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  screeningId String
+  screening   Screening @relation(fields: [screeningId], references: [id], onDelete: Cascade)
+  points      Int
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, screeningId])
+  @@index([screeningId])
 }

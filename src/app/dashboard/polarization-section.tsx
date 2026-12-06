@@ -59,8 +59,9 @@ function PolarizationList({
                     {entry.title}
                   </span>
                   <span className="text-zinc-500 dark:text-zinc-400">
-                    {entry.gutPercent}/{entry.soLalaPercent}/
-                    {entry.hundsmiserabelPercent}
+                    {Math.round(entry.gutPercent)}/
+                    {Math.round(entry.soLalaPercent)}/
+                    {Math.round(entry.hundsmiserabelPercent)}
                   </span>
                 </div>
                 <div className="mt-1">

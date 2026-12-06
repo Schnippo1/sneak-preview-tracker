@@ -14,9 +14,13 @@ const schema = z.object({
   type: z.enum(["SNEAK_PREVIEW", "BLOODY_FRIDAY"]),
   notes: z.string().optional(),
   tmdbId: z.string().optional(),
+  officialMode: z.enum(["count", "percent"]).default("percent"),
   officialGutPercent: z.string().optional(),
   officialSoLalaPercent: z.string().optional(),
   officialHundsmiserabelPercent: z.string().optional(),
+  officialGutCount: z.string().optional(),
+  officialSoLalaCount: z.string().optional(),
+  officialHundsmiserabelCount: z.string().optional(),
 });
 
 function parsePercent(raw: string | undefined): number | null {
@@ -28,7 +32,50 @@ function parsePercent(raw: string | undefined): number | null {
   return n;
 }
 
-function combineDateWithScreeningTime(dateOnly: string, type: ScreeningType): Date {
+function parseCount(raw: string | undefined): number | null {
+  if (!raw || raw.trim() === "") return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 10000) {
+    throw new Error("Stimmenanzahl muss eine ganze Zahl ab 0 sein");
+  }
+  return n;
+}
+
+/** Alle drei Werte oder keiner - halbe Kino-Wertungen gibt es nicht. */
+function allOrNone(values: (number | null)[]) {
+  if (values.some((v) => v !== null) && values.some((v) => v === null)) {
+    throw new Error("Bitte alle drei Kino-Werte eintragen");
+  }
+}
+
+/**
+ * Kino-Wertung je nach Eingabemodus: absolute Stimmen ODER Prozent. Der
+ * jeweils andere Satz Felder wird geleert, damit nie zwei widersprüchliche
+ * Wertungen gespeichert sind.
+ */
+function buildOfficialData(data: z.infer<typeof schema>) {
+  const empty = { gut: null, soLala: null, hundsmiserabel: null };
+  if (data.officialMode === "count") {
+    const gut = parseCount(data.officialGutCount);
+    const soLala = parseCount(data.officialSoLalaCount);
+    const hundsmiserabel = parseCount(data.officialHundsmiserabelCount);
+    allOrNone([gut, soLala, hundsmiserabel]);
+    if (gut !== null && gut + soLala! + hundsmiserabel! === 0) {
+      throw new Error("Mindestens eine Stimme eintragen");
+    }
+    return { counts: { gut, soLala, hundsmiserabel }, percents: empty };
+  }
+  const gut = parsePercent(data.officialGutPercent);
+  const soLala = parsePercent(data.officialSoLalaPercent);
+  const hundsmiserabel = parsePercent(data.officialHundsmiserabelPercent);
+  allOrNone([gut, soLala, hundsmiserabel]);
+  return { counts: empty, percents: { gut, soLala, hundsmiserabel } };
+}
+
+function combineDateWithScreeningTime(
+  dateOnly: string,
+  type: ScreeningType,
+): Date {
   const [year, month, day] = dateOnly.split("-").map(Number);
   const { hours, minutes } = screeningTypeTime[type];
   return germanWallTimeToUtc(year, month, day, hours, minutes);
@@ -41,15 +88,8 @@ async function buildScreeningData(formData: FormData) {
   if (!parsed.success) {
     throw new Error(parsed.error.issues[0]?.message ?? "Ungültige Eingabe");
   }
-  const {
-    date,
-    type,
-    notes,
-    tmdbId,
-    officialGutPercent,
-    officialSoLalaPercent,
-    officialHundsmiserabelPercent,
-  } = parsed.data;
+  const { date, type, notes, tmdbId } = parsed.data;
+  const { counts, percents } = buildOfficialData(parsed.data);
 
   let movieId: string | undefined;
   if (tmdbId) {
@@ -57,22 +97,17 @@ async function buildScreeningData(formData: FormData) {
     movieId = movie.id;
   }
 
-  const gut = parsePercent(officialGutPercent);
-  const soLala = parsePercent(officialSoLalaPercent);
-  const hundsmiserabel = parsePercent(officialHundsmiserabelPercent);
-  const officialValues = [gut, soLala, hundsmiserabel];
-  if (officialValues.some((v) => v !== null) && officialValues.some((v) => v === null)) {
-    throw new Error("Bitte alle drei Kino-Werte eintragen");
-  }
-
   return {
     date: combineDateWithScreeningTime(date, type),
     type: type as ScreeningType,
     notes: notes || null,
     movieId,
-    officialGutPercent: gut,
-    officialSoLalaPercent: soLala,
-    officialHundsmiserabelPercent: hundsmiserabel,
+    officialGutPercent: percents.gut,
+    officialSoLalaPercent: percents.soLala,
+    officialHundsmiserabelPercent: percents.hundsmiserabel,
+    officialGutCount: counts.gut,
+    officialSoLalaCount: counts.soLala,
+    officialHundsmiserabelCount: counts.hundsmiserabel,
   };
 }
 
@@ -87,7 +122,9 @@ export async function createScreening(
       data: { ...data, createdById: session.user.id },
     });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Fehler beim Erstellen" };
+    return {
+      error: error instanceof Error ? error.message : "Fehler beim Erstellen",
+    };
   }
   revalidatePath("/admin/screenings");
   revalidatePath("/");
@@ -105,7 +142,9 @@ export async function updateScreening(
     const data = await buildScreeningData(formData);
     await prisma.screening.update({ where: { id: screeningId }, data });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Fehler beim Speichern" };
+    return {
+      error: error instanceof Error ? error.message : "Fehler beim Speichern",
+    };
   }
   revalidatePath("/admin/screenings");
   revalidatePath(`/screenings/${screeningId}`);

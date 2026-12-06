@@ -1,10 +1,96 @@
 import Link from "next/link";
 import Image from "next/image";
+import Form from "next/form";
 import { prisma } from "@/lib/prisma";
-import { formatDateTime, formatScore, screeningTypeLabels } from "@/lib/labels";
+import { auth } from "@/auth";
+import {
+  formatDateTime,
+  formatRating,
+  formatScore,
+  isGroupRatingOpen,
+  screeningTypeLabels,
+  toDateInputValue,
+} from "@/lib/labels";
 import { computeOfficialScore } from "@/lib/stats";
+import type { ScreeningType } from "@/generated/prisma/client";
 
-export default async function DashboardPage() {
+type Filters = {
+  q: string;
+  type: ScreeningType | "";
+  year: string;
+  status: "" | "rated" | "pending" | "unrated-by-me";
+};
+
+function first(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value) ?? "";
+}
+
+/** Kleinschreibung und ohne Akzente, damit "nurnberg" auch "Nürnberg" findet. */
+function normalize(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+}
+
+function filterHref(current: Filters, overrides: Partial<Filters>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...current, ...overrides })) {
+    if (value) params.set(key, value);
+  }
+  const query = params.toString();
+  return query ? `/?${query}` : "/";
+}
+
+function Chip({
+  href,
+  active,
+  children,
+}: {
+  href: string;
+  active: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      className={
+        active
+          ? "rounded-full border border-zinc-950 bg-zinc-950 px-3 py-1 text-white dark:border-zinc-50 dark:bg-zinc-50 dark:text-zinc-950"
+          : "rounded-full border border-zinc-200 px-3 py-1 text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-zinc-700"
+      }
+    >
+      {children}
+    </Link>
+  );
+}
+
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const params = await searchParams;
+  const typeParam = first(params.type);
+  const statusParam = first(params.status);
+  const filters: Filters = {
+    q: first(params.q).trim(),
+    type:
+      typeParam === "SNEAK_PREVIEW" || typeParam === "BLOODY_FRIDAY"
+        ? typeParam
+        : "",
+    year: first(params.year),
+    status:
+      statusParam === "rated" ||
+      statusParam === "pending" ||
+      statusParam === "unrated-by-me"
+        ? statusParam
+        : "",
+  };
+
+  const session = await auth();
+  const viewerId = session?.user.id ?? "";
   const now = new Date();
 
   const upcoming = await prisma.screening.findMany({
@@ -14,8 +100,58 @@ export default async function DashboardPage() {
   const past = await prisma.screening.findMany({
     where: { date: { lt: now } },
     orderBy: { date: "desc" },
-    include: { movie: true },
+    include: {
+      movie: true,
+      ratings: { where: { userId: viewerId }, select: { points: true } },
+    },
   });
+
+  const rows = past.map((screening) => ({
+    screening,
+    score: computeOfficialScore(screening),
+    year: toDateInputValue(screening.date).slice(0, 4),
+    ratingOpen: isGroupRatingOpen(screening.date, now),
+    myRating: screening.ratings[0] ? screening.ratings[0].points / 10 : null,
+  }));
+
+  const years = Array.from(new Set(rows.map((r) => r.year))).sort((a, b) =>
+    b.localeCompare(a),
+  );
+  const anyRatingOpen = rows.some((r) => r.ratingOpen);
+  const query = normalize(filters.q);
+
+  const filtered = rows.filter((row) => {
+    const { screening } = row;
+    if (filters.type && screening.type !== filters.type) return false;
+    if (filters.year && row.year !== filters.year) return false;
+    if (filters.status === "rated" && row.score === null) return false;
+    if (filters.status === "pending" && row.score !== null) return false;
+    if (
+      filters.status === "unrated-by-me" &&
+      !(row.ratingOpen && row.myRating === null)
+    ) {
+      return false;
+    }
+    if (query) {
+      const haystack = normalize(
+        [
+          screening.movie?.title,
+          screening.movie?.originalTitle,
+          ...(screening.movie?.directors ?? []),
+          ...(screening.movie?.genres ?? []),
+          screening.notes,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+      if (!haystack.includes(query)) return false;
+    }
+    return true;
+  });
+
+  const anyFilterActive = Boolean(
+    filters.q || filters.type || filters.year || filters.status,
+  );
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-10">
@@ -56,38 +192,146 @@ export default async function DashboardPage() {
         <h1 className="text-xl font-semibold text-zinc-950 dark:text-zinc-50">
           Vergangene Vorstellungen
         </h1>
-        {past.length === 0 ? (
+
+        <Form action="/" className="mt-4 flex gap-2">
+          <input
+            type="search"
+            name="q"
+            defaultValue={filters.q}
+            placeholder="Film, Regie oder Genre suchen…"
+            aria-label="Vorstellungen durchsuchen"
+            className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-950 outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+          />
+          {filters.type && (
+            <input type="hidden" name="type" value={filters.type} />
+          )}
+          {filters.year && (
+            <input type="hidden" name="year" value={filters.year} />
+          )}
+          {filters.status && (
+            <input type="hidden" name="status" value={filters.status} />
+          )}
+          <button
+            type="submit"
+            className="rounded-md bg-zinc-950 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200"
+          >
+            Suchen
+          </button>
+        </Form>
+
+        <div className="mt-3 flex flex-col gap-2 text-sm">
+          <div className="flex flex-wrap gap-2">
+            <Chip
+              href={filterHref(filters, { type: "" })}
+              active={!filters.type}
+            >
+              Alle Typen
+            </Chip>
+            <Chip
+              href={filterHref(filters, { type: "SNEAK_PREVIEW" })}
+              active={filters.type === "SNEAK_PREVIEW"}
+            >
+              Sneak Preview
+            </Chip>
+            <Chip
+              href={filterHref(filters, { type: "BLOODY_FRIDAY" })}
+              active={filters.type === "BLOODY_FRIDAY"}
+            >
+              Bloody Friday
+            </Chip>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Chip
+              href={filterHref(filters, { year: "" })}
+              active={!filters.year}
+            >
+              Alle Jahre
+            </Chip>
+            {years.map((year) => (
+              <Chip
+                key={year}
+                href={filterHref(filters, { year })}
+                active={filters.year === year}
+              >
+                {year}
+              </Chip>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Chip
+              href={filterHref(filters, { status: "" })}
+              active={!filters.status}
+            >
+              Alle
+            </Chip>
+            <Chip
+              href={filterHref(filters, { status: "rated" })}
+              active={filters.status === "rated"}
+            >
+              Kino-Wertung da
+            </Chip>
+            <Chip
+              href={filterHref(filters, { status: "pending" })}
+              active={filters.status === "pending"}
+            >
+              Wertung ausstehend
+            </Chip>
+            {anyRatingOpen && (
+              <Chip
+                href={filterHref(filters, { status: "unrated-by-me" })}
+                active={filters.status === "unrated-by-me"}
+              >
+                Von mir noch nicht bewertet
+              </Chip>
+            )}
+          </div>
+        </div>
+
+        {anyFilterActive && (
           <p className="mt-3 text-sm text-zinc-500 dark:text-zinc-400">
-            Noch keine vergangenen Vorstellungen.
+            {filtered.length} von {rows.length} Vorstellungen ·{" "}
+            <Link
+              href="/"
+              className="underline hover:text-zinc-950 dark:hover:text-zinc-50"
+            >
+              Filter zurücksetzen
+            </Link>
+          </p>
+        )}
+
+        {filtered.length === 0 ? (
+          <p className="mt-4 text-sm text-zinc-500 dark:text-zinc-400">
+            {rows.length === 0
+              ? "Noch keine vergangenen Vorstellungen."
+              : "Nichts gefunden."}
           </p>
         ) : (
           <ul className="mt-4 flex flex-col gap-3">
-            {past.map((screening) => {
-              const score = computeOfficialScore(screening);
-              return (
-                <li key={screening.id}>
-                  <Link
-                    href={`/screenings/${screening.id}`}
-                    className="flex items-center gap-4 rounded-lg border border-zinc-200 bg-white px-4 py-3 transition-colors hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
-                  >
-                    {screening.movie?.posterPath && (
-                      <Image
-                        src={`https://image.tmdb.org/t/p/w92${screening.movie.posterPath}`}
-                        alt={screening.movie.title}
-                        width={40}
-                        height={60}
-                        className="rounded"
-                      />
-                    )}
-                    <div className="flex-1">
-                      <p className="font-medium text-zinc-950 dark:text-zinc-50">
-                        {screening.movie?.title ?? "Unbekannter Film"}
-                      </p>
-                      <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                        {formatDateTime(screening.date)} ·{" "}
-                        {screeningTypeLabels[screening.type]}
-                      </p>
-                    </div>
+            {filtered.map(({ screening, score, ratingOpen, myRating }) => (
+              <li key={screening.id}>
+                <Link
+                  href={`/screenings/${screening.id}`}
+                  className="flex items-center gap-4 rounded-lg border border-zinc-200 bg-white px-4 py-3 transition-colors hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
+                >
+                  {screening.movie?.posterPath && (
+                    <Image
+                      src={`https://image.tmdb.org/t/p/w92${screening.movie.posterPath}`}
+                      alt={screening.movie.title}
+                      width={40}
+                      height={60}
+                      className="shrink-0 rounded"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-zinc-950 dark:text-zinc-50">
+                      {screening.movie?.title ?? "Unbekannter Film"}
+                    </p>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                      {formatDateTime(screening.date)} ·{" "}
+                      {screeningTypeLabels[screening.type]}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
                     <span
                       className={
                         score !== null
@@ -95,12 +339,24 @@ export default async function DashboardPage() {
                           : "text-sm font-medium text-amber-600 dark:text-amber-400"
                       }
                     >
-                      {score !== null ? formatScore(score) : "Wertung ausstehend"}
+                      {score !== null
+                        ? formatScore(score)
+                        : "Wertung ausstehend"}
                     </span>
-                  </Link>
-                </li>
-              );
-            })}
+                    {ratingOpen &&
+                      (myRating !== null ? (
+                        <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                          Du: {formatRating(myRating)}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                          Bewerten
+                        </span>
+                      ))}
+                  </div>
+                </Link>
+              </li>
+            ))}
           </ul>
         )}
       </section>

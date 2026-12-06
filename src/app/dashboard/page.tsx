@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { auth } from "@/auth";
 import {
+  computeCinemaVsGroup,
+  computePersonalStats,
   computeDirectorRankings,
   computeGenreComboRankings,
   computeGenreRankings,
@@ -14,7 +17,9 @@ import {
   computeTmdbComparison,
   computeTypeComparison,
 } from "@/lib/stats";
+import { CinemaVsGroupSection } from "./cinema-vs-group-section";
 import { DirectorRankingTable } from "./director-ranking-table";
+import { PersonalStatsSection } from "./personal-stats-section";
 import { GenreComboChart } from "./genre-combo-chart";
 import { GenreRankingChart } from "./genre-ranking-chart";
 import { MonthlyPerformanceChart } from "./monthly-performance-chart";
@@ -50,9 +55,11 @@ export default async function StatsDashboardPage({
   searchParams: Promise<{ year?: string }>;
 }) {
   const { year } = await searchParams;
+  const session = await auth();
+  const viewerId = session?.user.id ?? "";
   const now = new Date();
 
-  const allScreenings = await prisma.screening.findMany({
+  const rawScreenings = await prisma.screening.findMany({
     where: { date: { lt: now } },
     orderBy: { date: "asc" },
     select: {
@@ -62,6 +69,16 @@ export default async function StatsDashboardPage({
       officialGutPercent: true,
       officialSoLalaPercent: true,
       officialHundsmiserabelPercent: true,
+      officialGutCount: true,
+      officialSoLalaCount: true,
+      officialHundsmiserabelCount: true,
+      ratings: {
+        select: {
+          userId: true,
+          points: true,
+          user: { select: { name: true } },
+        },
+      },
       movie: {
         select: {
           id: true,
@@ -74,6 +91,14 @@ export default async function StatsDashboardPage({
       },
     },
   });
+  const allScreenings = rawScreenings.map((s) => ({
+    ...s,
+    ratings: s.ratings.map((r) => ({
+      userId: r.userId,
+      userName: r.user.name,
+      points: r.points,
+    })),
+  }));
 
   const years = Array.from(
     new Set(allScreenings.map((s) => s.date.getFullYear())),
@@ -96,6 +121,8 @@ export default async function StatsDashboardPage({
   const streaks = computeStreaks(screenings);
   const polarization = computePolarization(screenings);
   const tmdbComparison = computeTmdbComparison(screenings);
+  const cinemaVsGroup = computeCinemaVsGroup(screenings, viewerId);
+  const personalStats = computePersonalStats(screenings, viewerId);
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-10">
@@ -182,7 +209,15 @@ export default async function StatsDashboardPage({
         <DirectorRankingTable data={directorRankings} />
       </Section>
 
-      <Section title="Wir vs. TMDB">
+      <Section title="Kino vs. Gruppe">
+        <CinemaVsGroupSection data={cinemaVsGroup} />
+      </Section>
+
+      <Section title="Dein Geschmack">
+        <PersonalStatsSection stats={personalStats} />
+      </Section>
+
+      <Section title="Kino vs. TMDB">
         <TmdbComparisonSection data={tmdbComparison} />
       </Section>
 

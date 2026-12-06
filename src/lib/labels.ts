@@ -16,7 +16,10 @@ export const ratingValueLabels: Record<RatingValue, string> = {
 
 export const ratingValueOrder: RatingValue[] = [...RATING_VALUES];
 
-export const screeningTypeTime: Record<ScreeningType, { hours: number; minutes: number }> = {
+export const screeningTypeTime: Record<
+  ScreeningType,
+  { hours: number; minutes: number }
+> = {
   SNEAK_PREVIEW: { hours: 21, minutes: 30 },
   BLOODY_FRIDAY: { hours: 23, minutes: 15 },
 };
@@ -63,6 +66,23 @@ export function germanWallTimeToUtc(
   );
   const offsetMs = berlinReadingOfGuessAsUtc - utcGuess;
   return new Date(utcGuess - offsetMs);
+}
+
+/** Gruppenwertung in der App gibt es erst für Vorstellungen ab dem 01.01.2027 (deutsche Zeit). */
+export const GROUP_RATING_START = germanWallTimeToUtc(2027, 1, 1, 0, 0);
+
+/** Abstimmen ist möglich, sobald die Vorstellung begonnen hat - zeitlich unbegrenzt. */
+export function isGroupRatingOpen(screeningDate: Date, now: Date): boolean {
+  return screeningDate >= GROUP_RATING_START && screeningDate <= now;
+}
+
+/** Note 0,0-10,0 mit einer Nachkommastelle (Eingabe: Note als Zahl, nicht als points). */
+export function formatRating(value: number | null): string {
+  if (value === null) return "–";
+  return new Intl.NumberFormat("de-DE", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(Math.round(value * 10) / 10);
 }
 
 export function formatDateTime(date: Date): string {

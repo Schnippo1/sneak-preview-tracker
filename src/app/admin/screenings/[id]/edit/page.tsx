@@ -28,10 +28,27 @@ export default async function EditScreeningPage({
           date: toDateInputValue(screening.date),
           type: screening.type,
           notes: screening.notes ?? "",
-          officialGutPercent: screening.officialGutPercent?.toString() ?? "",
-          officialSoLalaPercent: screening.officialSoLalaPercent?.toString() ?? "",
-          officialHundsmiserabelPercent:
-            screening.officialHundsmiserabelPercent?.toString() ?? "",
+          official: {
+            // Neu eingetragene Wertungen kommen als Anzahl, alte als Prozent -
+            // das Formular öffnet im Modus, in dem die Werte gespeichert sind.
+            mode:
+              screening.officialGutCount !== null ||
+              screening.officialGutPercent === null
+                ? "count"
+                : "percent",
+            counts: {
+              GUT: screening.officialGutCount?.toString() ?? "",
+              SO_LALA: screening.officialSoLalaCount?.toString() ?? "",
+              HUNDSMISERABEL:
+                screening.officialHundsmiserabelCount?.toString() ?? "",
+            },
+            percents: {
+              GUT: screening.officialGutPercent?.toString() ?? "",
+              SO_LALA: screening.officialSoLalaPercent?.toString() ?? "",
+              HUNDSMISERABEL:
+                screening.officialHundsmiserabelPercent?.toString() ?? "",
+            },
+          },
           movie: screening.movie
             ? {
                 tmdbId: screening.movie.tmdbId!,
