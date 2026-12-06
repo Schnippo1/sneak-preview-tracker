@@ -105,6 +105,12 @@ export function formatScore(score: number | null): string {
   return formatted;
 }
 
+/** Getippter Kino-Score (ganze Zahl) mit Vorzeichen, z. B. "+45" oder "-12". */
+export function formatTip(score: number): string {
+  const rounded = Math.round(score);
+  return rounded > 0 ? `+${rounded}` : `${rounded}`;
+}
+
 export function toDateInputValue(date: Date): string {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-CA", {

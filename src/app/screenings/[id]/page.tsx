@@ -5,6 +5,8 @@ import { auth } from "@/auth";
 import {
   formatDateTime,
   formatRating,
+  formatScore,
+  formatTip,
   isGroupRatingOpen,
   screeningTypeLabels,
 } from "@/lib/labels";
@@ -12,9 +14,12 @@ import {
   computeGroupScore,
   computeOfficialScore,
   getOfficialBreakdown,
+  isPredictionOpen,
   percentileOf,
+  rankPredictions,
 } from "@/lib/stats";
 import { OfficialRatingChart } from "./official-rating-chart";
+import { PredictionForm } from "./prediction-form";
 import { RatingForm } from "./rating-form";
 
 function comparisonText(cinema: number, group: number): string {
@@ -46,6 +51,13 @@ export default async function ScreeningDetailPage({
         },
         orderBy: { points: "desc" },
       },
+      predictions: {
+        select: {
+          userId: true,
+          score: true,
+          user: { select: { name: true } },
+        },
+      },
     },
   });
   if (!screening) notFound();
@@ -56,6 +68,22 @@ export default async function ScreeningDetailPage({
   const ratingOpen = isGroupRatingOpen(screening.date, now);
   const myRating = screening.ratings.find((r) => r.userId === viewerId) ?? null;
   const groupScore = computeGroupScore(screening.ratings);
+  const predictionOpen = isPredictionOpen(screening, now);
+  const myPrediction =
+    screening.predictions.find((p) => p.userId === viewerId) ?? null;
+  const actualScore = computeOfficialScore(screening);
+  // Blind: Die Tipps der anderen gibt es erst zu sehen, wenn abgerechnet ist.
+  const rankedPredictions =
+    actualScore !== null
+      ? rankPredictions(
+          actualScore,
+          screening.predictions.map((p) => ({
+            userId: p.userId,
+            userName: p.user.name,
+            score: p.score,
+          })),
+        )
+      : [];
 
   // Für "besser als X % aller Filme" braucht es die Werte aller Vorstellungen.
   let cinemaPercentile: number | null = null;
@@ -172,8 +200,83 @@ export default async function ScreeningDetailPage({
             </div>
           )}
 
+          {predictionOpen && (
+            <div
+              id="tippspiel"
+              className="flex scroll-mt-6 flex-col gap-4 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950"
+            >
+              <div>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                  Tippspiel
+                </p>
+                <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">
+                  Welchen Kino-Score bekommt der Film? Von −100 (alle fanden ihn
+                  hundsmiserabel) bis +100 (alle fanden ihn gut).
+                </p>
+              </div>
+              {myPrediction && (
+                <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                  Dein Tipp:{" "}
+                  <span className="font-semibold text-zinc-950 dark:text-zinc-50">
+                    {formatTip(myPrediction.score)}
+                  </span>
+                </p>
+              )}
+              <PredictionForm
+                key={myPrediction?.score ?? "none"}
+                screeningId={screening.id}
+                initialPrediction={myPrediction?.score ?? null}
+              />
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {screening.predictions.length === 0
+                  ? "Noch hat niemand getippt."
+                  : `${screening.predictions.length} ${screening.predictions.length === 1 ? "Tipp" : "Tipps"} abgegeben.`}{" "}
+                Die Tipps der anderen siehst du, sobald die Kino-Wertung
+                eingetragen ist. Bis dahin kannst du deinen Tipp noch ändern.
+              </p>
+            </div>
+          )}
+
+          {rankedPredictions.length > 0 && (
+            <div
+              id="tippspiel"
+              className="flex scroll-mt-6 flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950"
+            >
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                Tippspiel · Kino: {formatScore(actualScore)}
+              </p>
+              <ul className="flex flex-col gap-1 text-sm">
+                {rankedPredictions.map((p) => (
+                  <li key={p.userId} className="flex justify-between gap-3">
+                    <span
+                      className={
+                        p.userId === viewerId
+                          ? "font-medium text-zinc-950 dark:text-zinc-50"
+                          : "text-zinc-600 dark:text-zinc-400"
+                      }
+                    >
+                      {p.winner && "🏆 "}
+                      {p.userId === viewerId ? "Du" : p.userName}
+                    </span>
+                    <span className="shrink-0">
+                      <span className="font-medium text-zinc-950 dark:text-zinc-50">
+                        {formatTip(p.score)}
+                      </span>{" "}
+                      <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                        ({formatRating(p.deviation)} daneben)
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {ratingOpen && (
-            <div className="flex flex-col gap-4 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+            <div
+              id="gruppenwertung"
+              className="flex scroll-mt-6 flex-col gap-4 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950"
+            >
               <p className="text-sm text-zinc-500 dark:text-zinc-400">
                 Gruppenwertung
               </p>

@@ -1,0 +1,50 @@
+# Wöchentliches Backup der Live-Datenbank.
+#
+# Benötigt zwei Repository-Secrets (Settings -> Secrets and variables -> Actions):
+#   DATABASE_URL       Verbindungs-URL der Produktionsdatenbank (wie in Vercel)
+#   BACKUP_PASSPHRASE  frei gewähltes, langes Passwort für die Verschlüsselung
+#
+# Das Repo ist öffentlich - Dateien aus Actions kann jede:r angemeldete
+# GitHub-Nutzer:in herunterladen. Deshalb wird nur verschlüsselt hochgeladen.
+# Wiederherstellen/entschlüsseln: siehe scripts/restore-backup.ts.
+name: Datenbank-Backup
+
+on:
+  schedule:
+    - cron: "0 4 * * 1" # montags 04:00 UTC
+  workflow_dispatch: # manuell über "Run workflow"
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Backup erstellen
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "Secrets DATABASE_URL und BACKUP_PASSPHRASE müssen gesetzt sein."
+            exit 1
+          fi
+          npx tsx scripts/backup.ts backups
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: datenbank-backup-${{ github.run_number }}
+          path: backups/*.enc
+          if-no-files-found: error
+          retention-days: 90

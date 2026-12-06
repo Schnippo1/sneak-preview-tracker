@@ -35,6 +35,21 @@ export default async function AdminScreeningsPage({
         </Link>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-3 text-sm dark:border-zinc-800 dark:bg-zinc-950">
+        <p className="text-zinc-600 dark:text-zinc-400">
+          Kompletter Datenstand als Datei. Enthält E-Mails und Passwort-Hashes,
+          also nicht weitergeben.
+        </p>
+        {/* Normaler Link statt <Link>: Route Handler liefert eine Datei. */}
+        <a
+          href="/admin/export"
+          download
+          className="shrink-0 rounded-full border border-zinc-300 px-4 py-1.5 font-medium text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:text-zinc-50"
+        >
+          Backup herunterladen
+        </a>
+      </div>
+
       <div className="flex gap-2 text-sm">
         <Link
           href="/admin/screenings"

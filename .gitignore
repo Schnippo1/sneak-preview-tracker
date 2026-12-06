@@ -44,3 +44,7 @@ yarn-error.log*
 next-env.d.ts
 
 /src/generated/prisma
+
+# Datenbank-Backups (enthalten E-Mails und Passwort-Hashes)
+/backups
+*.json.enc

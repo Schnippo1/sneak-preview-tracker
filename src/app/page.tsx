@@ -7,12 +7,16 @@ import {
   formatDateTime,
   formatRating,
   formatScore,
+  formatTip,
   isGroupRatingOpen,
   screeningTypeLabels,
   toDateInputValue,
 } from "@/lib/labels";
-import { computeOfficialScore } from "@/lib/stats";
+import { computeOfficialScore, isPredictionOpen } from "@/lib/stats";
 import type { ScreeningType } from "@/generated/prisma/client";
+
+const REMINDER_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Filters = {
   q: string;
@@ -103,6 +107,7 @@ export default async function HomePage({
     include: {
       movie: true,
       ratings: { where: { userId: viewerId }, select: { points: true } },
+      predictions: { where: { userId: viewerId }, select: { score: true } },
     },
   });
 
@@ -116,8 +121,25 @@ export default async function HomePage({
       year: toDateInputValue(screening.date).slice(0, 4),
       ratingOpen: isGroupRatingOpen(screening.date, now),
       myRating: screening.ratings[0] ? screening.ratings[0].points / 10 : null,
+      predictionOpen: isPredictionOpen(screening, now),
+      myPrediction: screening.predictions[0]?.score ?? null,
     };
   });
+
+  // Erinnerung: Was ist für mich noch offen? Bewerten bleibt zwar unbegrenzt
+  // möglich, erinnert wird aber nur an die letzten zwei Wochen - wer einen
+  // Film nicht gesehen hat, soll nicht ewig daran erinnert werden.
+  const reminderCutoff = new Date(now.getTime() - REMINDER_DAYS * DAY_MS);
+  const todo = rows
+    .map((row) => ({
+      row,
+      rate:
+        row.ratingOpen &&
+        row.myRating === null &&
+        row.screening.date >= reminderCutoff,
+      predict: row.predictionOpen && row.myPrediction === null,
+    }))
+    .filter((t) => t.rate || t.predict);
 
   const years = Array.from(new Set(rows.map((r) => r.year))).sort((a, b) =>
     b.localeCompare(a),
@@ -165,6 +187,47 @@ export default async function HomePage({
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-10">
+      {todo.length > 0 && (
+        <section className="rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/40">
+          <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+            Für dich noch offen
+          </p>
+          <ul className="mt-2 flex flex-col gap-2 text-sm">
+            {todo.map(({ row, rate, predict }) => (
+              <li
+                key={row.screening.id}
+                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
+              >
+                <span className="min-w-0 text-amber-900 dark:text-amber-100">
+                  {row.screening.movie?.title ?? "Unbekannter Film"}{" "}
+                  <span className="text-xs text-amber-700 dark:text-amber-300">
+                    {formatDateTime(row.screening.date)}
+                  </span>
+                </span>
+                <span className="flex shrink-0 gap-3">
+                  {rate && (
+                    <Link
+                      href={`/screenings/${row.screening.id}#gruppenwertung`}
+                      className="font-medium text-amber-900 underline hover:text-amber-950 dark:text-amber-200 dark:hover:text-amber-100"
+                    >
+                      Note abgeben
+                    </Link>
+                  )}
+                  {predict && (
+                    <Link
+                      href={`/screenings/${row.screening.id}#tippspiel`}
+                      className="font-medium text-amber-900 underline hover:text-amber-950 dark:text-amber-200 dark:hover:text-amber-100"
+                    >
+                      Kino-Score tippen
+                    </Link>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section>
         <h1 className="text-xl font-semibold text-zinc-950 dark:text-zinc-50">
           Kommende Vorstellungen
@@ -318,7 +381,15 @@ export default async function HomePage({
         ) : (
           <ul className="mt-4 flex flex-col gap-3">
             {filtered.map(
-              ({ screening, score, noCinemaRating, ratingOpen, myRating }) => (
+              ({
+                screening,
+                score,
+                noCinemaRating,
+                ratingOpen,
+                myRating,
+                predictionOpen,
+                myPrediction,
+              }) => (
                 <li key={screening.id}>
                   <Link
                     href={`/screenings/${screening.id}`}
@@ -368,6 +439,16 @@ export default async function HomePage({
                         ) : (
                           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
                             Bewerten
+                          </span>
+                        ))}
+                      {predictionOpen &&
+                        (myPrediction !== null ? (
+                          <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                            Tipp: {formatTip(myPrediction)}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                            Tippen
                           </span>
                         ))}
                     </div>

@@ -30,8 +30,9 @@ model User {
   role         Role     @default(MEMBER)
   createdAt    DateTime @default(now())
 
-  screenings Screening[] @relation("CreatedBy")
-  ratings    Rating[]
+  screenings  Screening[] @relation("CreatedBy")
+  ratings     Rating[]
+  predictions Prediction[]
 }
 
 model Movie {
@@ -75,7 +76,8 @@ model Screening {
   // ältere Bloody Fridays) - im Gegensatz zu "noch ausstehend".
   officialRatingUnavailable     Boolean @default(false)
 
-  ratings Rating[]
+  ratings     Rating[]
+  predictions Prediction[]
 
   createdAt DateTime @default(now())
 
@@ -92,6 +94,23 @@ model Rating {
   screeningId String
   screening   Screening @relation(fields: [screeningId], references: [id], onDelete: Cascade)
   points      Int
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, screeningId])
+  @@index([screeningId])
+}
+
+// Tippspiel: Tipp eines Gruppenmitglieds, welchen Kino-Score (-100..+100)
+// der Film bekommt. Möglich ab Vorstellungsbeginn, bis die Kino-Wertung
+// eingetragen ist.
+model Prediction {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  screeningId String
+  screening   Screening @relation(fields: [screeningId], references: [id], onDelete: Cascade)
+  score       Int
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 

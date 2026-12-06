@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
+import { loadScreeningStats } from "@/lib/load-screening-stats";
 import {
   computeCinemaVsGroup,
+  computePredictionLeaderboard,
   computePersonalStats,
   computeDirectorRankings,
   computeGenreComboRankings,
@@ -25,6 +26,7 @@ import { GenreRankingChart } from "./genre-ranking-chart";
 import { MonthlyPerformanceChart } from "./monthly-performance-chart";
 import { MovieRankingTable } from "./movie-ranking-table";
 import { PolarizationSection } from "./polarization-section";
+import { PredictionLeaderboardSection } from "./prediction-leaderboard-section";
 import { QuarterlyBadges } from "./quarterly-badges";
 import { RatingDistributionChart } from "./rating-distribution-chart";
 import { ScoreTrendChart } from "./score-trend-chart";
@@ -59,46 +61,7 @@ export default async function StatsDashboardPage({
   const viewerId = session?.user.id ?? "";
   const now = new Date();
 
-  const rawScreenings = await prisma.screening.findMany({
-    where: { date: { lt: now } },
-    orderBy: { date: "asc" },
-    select: {
-      id: true,
-      date: true,
-      type: true,
-      officialGutPercent: true,
-      officialSoLalaPercent: true,
-      officialHundsmiserabelPercent: true,
-      officialGutCount: true,
-      officialSoLalaCount: true,
-      officialHundsmiserabelCount: true,
-      ratings: {
-        select: {
-          userId: true,
-          points: true,
-          user: { select: { name: true } },
-        },
-      },
-      movie: {
-        select: {
-          id: true,
-          title: true,
-          posterPath: true,
-          genres: true,
-          directors: true,
-          voteAverage: true,
-        },
-      },
-    },
-  });
-  const allScreenings = rawScreenings.map((s) => ({
-    ...s,
-    ratings: s.ratings.map((r) => ({
-      userId: r.userId,
-      userName: r.user.name,
-      points: r.points,
-    })),
-  }));
+  const allScreenings = await loadScreeningStats(now);
 
   const years = Array.from(
     new Set(allScreenings.map((s) => s.date.getFullYear())),
@@ -123,20 +86,31 @@ export default async function StatsDashboardPage({
   const tmdbComparison = computeTmdbComparison(screenings);
   const cinemaVsGroup = computeCinemaVsGroup(screenings, viewerId);
   const personalStats = computePersonalStats(screenings, viewerId);
+  const predictionLeaderboard = computePredictionLeaderboard(screenings);
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-10">
-      <div>
-        <h1 className="text-2xl font-semibold text-zinc-950 dark:text-zinc-50">
-          Statistik-Dashboard
-        </h1>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Basierend auf {screenings.length}{" "}
-          {screenings.length === 1
-            ? "ausgewerteter Vorstellung"
-            : "ausgewerteten Vorstellungen"}
-          .
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-zinc-950 dark:text-zinc-50">
+            Statistik-Dashboard
+          </h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            Basierend auf {screenings.length}{" "}
+            {screenings.length === 1
+              ? "ausgewerteter Vorstellung"
+              : "ausgewerteten Vorstellungen"}
+            .
+          </p>
+        </div>
+        <Link
+          href={
+            selectedYear ? `/rueckblick?year=${selectedYear}` : "/rueckblick"
+          }
+          className="rounded-full border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:text-zinc-50"
+        >
+          Jahresrückblick →
+        </Link>
       </div>
 
       {years.length > 1 && (
@@ -211,6 +185,14 @@ export default async function StatsDashboardPage({
 
       <Section title="Kino vs. Gruppe">
         <CinemaVsGroupSection data={cinemaVsGroup} />
+      </Section>
+
+      <Section title="Tippspiel">
+        <PredictionLeaderboardSection
+          entries={predictionLeaderboard.entries}
+          bestTip={predictionLeaderboard.bestTip}
+          viewerId={viewerId}
+        />
       </Section>
 
       <Section title="Dein Geschmack">

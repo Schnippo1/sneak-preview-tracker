@@ -1,5 +1,9 @@
 import type { ScreeningType } from "@/generated/prisma/client";
-import { ratingValueOrder, type RatingValue } from "@/lib/labels";
+import {
+  GROUP_RATING_START,
+  ratingValueOrder,
+  type RatingValue,
+} from "@/lib/labels";
 
 export type OfficialFields = {
   officialGutPercent: number | null;
@@ -16,11 +20,18 @@ export type ScreeningRatingInfo = {
   points: number; // 0-100 = Note 0,0-10,0
 };
 
+export type PredictionInfo = {
+  userId: string;
+  userName: string;
+  score: number; // getippter Kino-Score -100..+100
+};
+
 export type ScreeningStats = OfficialFields & {
   id: string;
   date: Date;
   type: ScreeningType;
   ratings: ScreeningRatingInfo[];
+  predictions: PredictionInfo[];
   movie: {
     id: string;
     title: string;
@@ -28,6 +39,7 @@ export type ScreeningStats = OfficialFields & {
     genres: string[];
     directors: string[];
     voteAverage: number | null;
+    runtimeMin: number | null;
   } | null;
 };
 
@@ -92,6 +104,124 @@ export function scoreFromBreakdown(
 export function computeOfficialScore(screening: OfficialFields): number | null {
   const breakdown = getOfficialBreakdown(screening);
   return breakdown ? scoreFromBreakdown(breakdown) : null;
+}
+
+/**
+ * Tippspiel: wie die Gruppenwertung erst für Vorstellungen ab 01.01.2027.
+ * Tippen geht ab Vorstellungsbeginn, solange die Kino-Wertung noch nicht
+ * eingetragen ist - und nur, wenn das Kino überhaupt eine veröffentlicht.
+ */
+export function isPredictionOpen(
+  screening: OfficialFields & {
+    date: Date;
+    officialRatingUnavailable: boolean;
+  },
+  now: Date,
+): boolean {
+  return (
+    screening.date >= GROUP_RATING_START &&
+    screening.date <= now &&
+    !screening.officialRatingUnavailable &&
+    getOfficialBreakdown(screening) === null
+  );
+}
+
+export type RankedPrediction = PredictionInfo & {
+  deviation: number; // Abstand zum echten Kino-Score
+  winner: boolean; // am nächsten dran (bei Gleichstand mehrere)
+};
+
+/** Tipps einer Vorstellung nach Abstand zum echten Kino-Score sortiert. */
+export function rankPredictions(
+  actual: number,
+  predictions: PredictionInfo[],
+): RankedPrediction[] {
+  if (predictions.length === 0) return [];
+  const withDeviation = predictions.map((p) => ({
+    ...p,
+    deviation: Math.abs(p.score - actual),
+  }));
+  const best = Math.min(...withDeviation.map((p) => p.deviation));
+  return withDeviation
+    .map((p) => ({ ...p, winner: p.deviation === best }))
+    .sort((a, b) => a.deviation - b.deviation);
+}
+
+export type PredictionLeaderboardEntry = {
+  rank: number; // gleiche Siege und gleicher Schnitt = gleicher Platz
+  userId: string;
+  userName: string;
+  tips: number; // ausgewertete Tipps
+  wins: number; // Vorstellungen, bei denen er/sie am nächsten dran war
+  averageDeviation: number;
+};
+
+export type BestPrediction = {
+  screeningId: string;
+  title: string;
+  userName: string;
+  tip: number;
+  actual: number;
+  deviation: number;
+};
+
+/**
+ * Tipp-Rangliste: zuerst nach Siegen (am nächsten dran), bei Gleichstand nach
+ * durchschnittlicher Abweichung. Ausgewertet werden nur Vorstellungen, für
+ * die die Kino-Wertung schon eingetragen ist.
+ */
+export function computePredictionLeaderboard(screenings: ScreeningStats[]): {
+  entries: PredictionLeaderboardEntry[];
+  bestTip: BestPrediction | null;
+} {
+  const byUser = new Map<
+    string,
+    { userName: string; deviations: number[]; wins: number }
+  >();
+  let bestTip: BestPrediction | null = null;
+  for (const screening of screenings) {
+    const actual = computeOfficialScore(screening);
+    if (actual === null) continue;
+    for (const p of rankPredictions(actual, screening.predictions)) {
+      const entry = byUser.get(p.userId) ?? {
+        userName: p.userName,
+        deviations: [],
+        wins: 0,
+      };
+      entry.deviations.push(p.deviation);
+      if (p.winner) entry.wins += 1;
+      byUser.set(p.userId, entry);
+      if (screening.movie && (!bestTip || p.deviation < bestTip.deviation)) {
+        bestTip = {
+          screeningId: screening.id,
+          title: screening.movie.title,
+          userName: p.userName,
+          tip: p.score,
+          actual,
+          deviation: p.deviation,
+        };
+      }
+    }
+  }
+  const sorted = Array.from(byUser.entries())
+    .map(([userId, { userName, deviations, wins }]) => ({
+      userId,
+      userName,
+      tips: deviations.length,
+      wins,
+      averageDeviation: average(deviations),
+    }))
+    .sort((a, b) => b.wins - a.wins || a.averageDeviation - b.averageDeviation);
+  const entries: PredictionLeaderboardEntry[] = [];
+  sorted.forEach((e, index) => {
+    const prev = entries[index - 1];
+    const tied =
+      prev &&
+      prev.wins === e.wins &&
+      Math.abs(prev.averageDeviation - e.averageDeviation) < 1e-9;
+    entries.push({ ...e, rank: tied ? prev.rank : index + 1 });
+  });
+  return { entries, bestTip };
 }
 
 /** Gruppenschnitt als Note 0-10, null wenn noch niemand abgestimmt hat. */
