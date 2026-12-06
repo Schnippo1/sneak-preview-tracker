@@ -42,6 +42,7 @@ export default async function EditScreeningPage({
               HUNDSMISERABEL:
                 screening.officialHundsmiserabelCount?.toString() ?? "",
             },
+            unavailable: screening.officialRatingUnavailable,
             percents: {
               GUT: screening.officialGutPercent?.toString() ?? "",
               SO_LALA: screening.officialSoLalaPercent?.toString() ?? "",

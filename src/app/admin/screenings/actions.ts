@@ -21,6 +21,8 @@ const schema = z.object({
   officialGutCount: z.string().optional(),
   officialSoLalaCount: z.string().optional(),
   officialHundsmiserabelCount: z.string().optional(),
+  // Checkbox: nur vorhanden ("on"), wenn angehakt.
+  officialUnavailable: z.string().optional(),
 });
 
 function parsePercent(raw: string | undefined): number | null {
@@ -55,6 +57,10 @@ function allOrNone(values: (number | null)[]) {
  */
 function buildOfficialData(data: z.infer<typeof schema>) {
   const empty = { gut: null, soLala: null, hundsmiserabel: null };
+  if (data.officialUnavailable) {
+    // "Keine Kino-Wertung": eventuell noch im Formular stehende Werte verwerfen.
+    return { counts: empty, percents: empty, unavailable: true };
+  }
   if (data.officialMode === "count") {
     const gut = parseCount(data.officialGutCount);
     const soLala = parseCount(data.officialSoLalaCount);
@@ -63,13 +69,21 @@ function buildOfficialData(data: z.infer<typeof schema>) {
     if (gut !== null && gut + soLala! + hundsmiserabel! === 0) {
       throw new Error("Mindestens eine Stimme eintragen");
     }
-    return { counts: { gut, soLala, hundsmiserabel }, percents: empty };
+    return {
+      counts: { gut, soLala, hundsmiserabel },
+      percents: empty,
+      unavailable: false,
+    };
   }
   const gut = parsePercent(data.officialGutPercent);
   const soLala = parsePercent(data.officialSoLalaPercent);
   const hundsmiserabel = parsePercent(data.officialHundsmiserabelPercent);
   allOrNone([gut, soLala, hundsmiserabel]);
-  return { counts: empty, percents: { gut, soLala, hundsmiserabel } };
+  return {
+    counts: empty,
+    percents: { gut, soLala, hundsmiserabel },
+    unavailable: false,
+  };
 }
 
 function combineDateWithScreeningTime(
@@ -89,7 +103,7 @@ async function buildScreeningData(formData: FormData) {
     throw new Error(parsed.error.issues[0]?.message ?? "Ungültige Eingabe");
   }
   const { date, type, notes, tmdbId } = parsed.data;
-  const { counts, percents } = buildOfficialData(parsed.data);
+  const { counts, percents, unavailable } = buildOfficialData(parsed.data);
 
   let movieId: string | undefined;
   if (tmdbId) {
@@ -108,6 +122,7 @@ async function buildScreeningData(formData: FormData) {
     officialGutCount: counts.gut,
     officialSoLalaCount: counts.soLala,
     officialHundsmiserabelCount: counts.hundsmiserabel,
+    officialRatingUnavailable: unavailable,
   };
 }
 

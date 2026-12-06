@@ -106,13 +106,18 @@ export default async function HomePage({
     },
   });
 
-  const rows = past.map((screening) => ({
-    screening,
-    score: computeOfficialScore(screening),
-    year: toDateInputValue(screening.date).slice(0, 4),
-    ratingOpen: isGroupRatingOpen(screening.date, now),
-    myRating: screening.ratings[0] ? screening.ratings[0].points / 10 : null,
-  }));
+  const rows = past.map((screening) => {
+    const score = computeOfficialScore(screening);
+    return {
+      screening,
+      score,
+      // Kommt nie eine Wertung, ist die Vorstellung nicht "ausstehend".
+      noCinemaRating: score === null && screening.officialRatingUnavailable,
+      year: toDateInputValue(screening.date).slice(0, 4),
+      ratingOpen: isGroupRatingOpen(screening.date, now),
+      myRating: screening.ratings[0] ? screening.ratings[0].points / 10 : null,
+    };
+  });
 
   const years = Array.from(new Set(rows.map((r) => r.year))).sort((a, b) =>
     b.localeCompare(a),
@@ -125,7 +130,12 @@ export default async function HomePage({
     if (filters.type && screening.type !== filters.type) return false;
     if (filters.year && row.year !== filters.year) return false;
     if (filters.status === "rated" && row.score === null) return false;
-    if (filters.status === "pending" && row.score !== null) return false;
+    if (
+      filters.status === "pending" &&
+      (row.score !== null || row.noCinemaRating)
+    ) {
+      return false;
+    }
     if (
       filters.status === "unrated-by-me" &&
       !(row.ratingOpen && row.myRating === null)
@@ -307,56 +317,64 @@ export default async function HomePage({
           </p>
         ) : (
           <ul className="mt-4 flex flex-col gap-3">
-            {filtered.map(({ screening, score, ratingOpen, myRating }) => (
-              <li key={screening.id}>
-                <Link
-                  href={`/screenings/${screening.id}`}
-                  className="flex items-center gap-4 rounded-lg border border-zinc-200 bg-white px-4 py-3 transition-colors hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
-                >
-                  {screening.movie?.posterPath && (
-                    <Image
-                      src={`https://image.tmdb.org/t/p/w92${screening.movie.posterPath}`}
-                      alt={screening.movie.title}
-                      width={40}
-                      height={60}
-                      className="shrink-0 rounded"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium text-zinc-950 dark:text-zinc-50">
-                      {screening.movie?.title ?? "Unbekannter Film"}
-                    </p>
-                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                      {formatDateTime(screening.date)} ·{" "}
-                      {screeningTypeLabels[screening.type]}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span
-                      className={
-                        score !== null
-                          ? "text-sm font-medium text-emerald-600 dark:text-emerald-400"
-                          : "text-sm font-medium text-amber-600 dark:text-amber-400"
-                      }
-                    >
-                      {score !== null
-                        ? formatScore(score)
-                        : "Wertung ausstehend"}
-                    </span>
-                    {ratingOpen &&
-                      (myRating !== null ? (
-                        <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                          Du: {formatRating(myRating)}
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                          Bewerten
-                        </span>
-                      ))}
-                  </div>
-                </Link>
-              </li>
-            ))}
+            {filtered.map(
+              ({ screening, score, noCinemaRating, ratingOpen, myRating }) => (
+                <li key={screening.id}>
+                  <Link
+                    href={`/screenings/${screening.id}`}
+                    className="flex items-center gap-4 rounded-lg border border-zinc-200 bg-white px-4 py-3 transition-colors hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
+                  >
+                    {screening.movie?.posterPath && (
+                      <Image
+                        src={`https://image.tmdb.org/t/p/w92${screening.movie.posterPath}`}
+                        alt={screening.movie.title}
+                        width={40}
+                        height={60}
+                        className="shrink-0 rounded"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-zinc-950 dark:text-zinc-50">
+                        {screening.movie?.title ?? "Unbekannter Film"}
+                      </p>
+                      <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                        {formatDateTime(screening.date)} ·{" "}
+                        {screeningTypeLabels[screening.type]}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span
+                        className={
+                          score !== null
+                            ? score >= 0
+                              ? "text-sm font-medium text-emerald-600 dark:text-emerald-400"
+                              : "text-sm font-medium text-red-600 dark:text-red-400"
+                            : noCinemaRating
+                              ? "text-sm text-zinc-400 dark:text-zinc-500"
+                              : "text-sm font-medium text-amber-600 dark:text-amber-400"
+                        }
+                      >
+                        {score !== null
+                          ? formatScore(score)
+                          : noCinemaRating
+                            ? "Keine Kino-Wertung"
+                            : "Wertung ausstehend"}
+                      </span>
+                      {ratingOpen &&
+                        (myRating !== null ? (
+                          <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                            Du: {formatRating(myRating)}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                            Bewerten
+                          </span>
+                        ))}
+                    </div>
+                  </Link>
+                </li>
+              ),
+            )}
           </ul>
         )}
       </section>

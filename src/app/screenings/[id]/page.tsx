@@ -166,7 +166,9 @@ export default async function ScreeningDetailPage({
             />
           ) : (
             <div className="rounded-lg border border-zinc-200 bg-white p-4 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
-              Kino-Wertung liegt noch nicht vor.
+              {screening.officialRatingUnavailable
+                ? "Für diese Vorstellung gibt es keine Kino-Wertung."
+                : "Kino-Wertung liegt noch nicht vor."}
             </div>
           )}
 

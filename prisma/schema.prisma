@@ -71,6 +71,9 @@ model Screening {
   officialGutCount              Int?
   officialSoLalaCount           Int?
   officialHundsmiserabelCount   Int?
+  // Das Kino veröffentlicht für diese Vorstellung keine Wertung (z. B.
+  // ältere Bloody Fridays) - im Gegensatz zu "noch ausstehend".
+  officialRatingUnavailable     Boolean @default(false)
 
   ratings Rating[]
 

@@ -15,6 +15,8 @@ export type OfficialDefaults = {
   mode: OfficialMode;
   counts: Record<RatingValue, string>;
   percents: Record<RatingValue, string>;
+  /** Kino veröffentlicht für diese Vorstellung keine Wertung. */
+  unavailable: boolean;
 };
 
 const COUNT_NAMES: Record<RatingValue, string> = {
@@ -33,6 +35,7 @@ export const EMPTY_OFFICIAL_DEFAULTS: OfficialDefaults = {
   mode: "count",
   counts: { GUT: "", SO_LALA: "", HUNDSMISERABEL: "" },
   percents: { GUT: "", SO_LALA: "", HUNDSMISERABEL: "" },
+  unavailable: false,
 };
 
 function toNumberOrNull(raw: string): number | null {
@@ -54,6 +57,7 @@ export function OfficialRatingFields({
   const [mode, setMode] = useState<OfficialMode>(defaults.mode);
   const [counts, setCounts] = useState(defaults.counts);
   const [percents, setPercents] = useState(defaults.percents);
+  const [unavailable, setUnavailable] = useState(defaults.unavailable);
 
   // React setzt Formulare nach jeder Server-Action zurück - auch wenn sie
   // nur eine Fehlermeldung liefert. Bei kontrollierten Zahlenfeldern landet
@@ -129,52 +133,73 @@ export function OfficialRatingFields({
         value={mode}
       />
 
-      <div className="flex w-fit gap-1 rounded-full border border-zinc-200 p-1 dark:border-zinc-800">
-        {modeButton("count", "Anzahl Stimmen")}
-        {modeButton("percent", "Prozent")}
-      </div>
+      <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+        <input
+          key={`unavailable-${remountKey}`}
+          type="checkbox"
+          name="officialUnavailable"
+          checked={unavailable}
+          onChange={(e) => setUnavailable(e.target.checked)}
+          className="h-4 w-4 accent-zinc-950 dark:accent-zinc-50"
+        />
+        Kino veröffentlicht keine Wertung für diese Vorstellung
+      </label>
 
-      <div key={`fields-${remountKey}`} className="grid grid-cols-3 gap-2">
-        {ratingValueOrder.map((value) => (
-          <label key={value} className="flex flex-col gap-1">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">
-              {ratingValueLabels[value]}
-            </span>
-            <input
-              type="number"
-              inputMode="numeric"
-              name={names[value]}
-              min={0}
-              max={mode === "percent" ? 100 : undefined}
-              value={values[value]}
-              onChange={(e) =>
-                setValues((prev) => ({ ...prev, [value]: e.target.value }))
-              }
-              placeholder={mode === "count" ? "z. B. 50" : "z. B. 60"}
-              className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-zinc-950 outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
-            />
-            {mode === "count" && breakdownPercents && (
-              <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                {percentFormat.format(breakdownPercents[value])} %
-              </span>
-            )}
-          </label>
-        ))}
-      </div>
-
-      {breakdown ? (
-        <p className="text-xs text-zinc-600 dark:text-zinc-400">
-          {breakdown.voters !== null && <>{breakdown.voters} Stimmen · </>}
-          Score:{" "}
-          <span className="font-semibold">
-            {formatScore(scoreFromBreakdown(breakdown))}
-          </span>
-        </p>
-      ) : (
+      {unavailable ? (
         <span className="text-xs text-zinc-500 dark:text-zinc-400">
-          Wird meist erst rund eine Woche später vom Kino veröffentlicht. Leer
-          lassen, bis bekannt.
+          Die Vorstellung wird als &quot;Keine Kino-Wertung&quot; angezeigt
+          statt als &quot;Wertung ausstehend&quot;.
         </span>
+      ) : (
+        <>
+          <div className="flex w-fit gap-1 rounded-full border border-zinc-200 p-1 dark:border-zinc-800">
+            {modeButton("count", "Anzahl Stimmen")}
+            {modeButton("percent", "Prozent")}
+          </div>
+
+          <div key={`fields-${remountKey}`} className="grid grid-cols-3 gap-2">
+            {ratingValueOrder.map((value) => (
+              <label key={value} className="flex flex-col gap-1">
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {ratingValueLabels[value]}
+                </span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  name={names[value]}
+                  min={0}
+                  max={mode === "percent" ? 100 : undefined}
+                  value={values[value]}
+                  onChange={(e) =>
+                    setValues((prev) => ({ ...prev, [value]: e.target.value }))
+                  }
+                  placeholder={mode === "count" ? "z. B. 50" : "z. B. 60"}
+                  className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-zinc-950 outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                />
+                {mode === "count" && breakdownPercents && (
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {percentFormat.format(breakdownPercents[value])} %
+                  </span>
+                )}
+              </label>
+            ))}
+          </div>
+
+          {breakdown ? (
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
+              {breakdown.voters !== null && <>{breakdown.voters} Stimmen · </>}
+              Score:{" "}
+              <span className="font-semibold">
+                {formatScore(scoreFromBreakdown(breakdown))}
+              </span>
+            </p>
+          ) : (
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">
+              Wird meist erst rund eine Woche später vom Kino veröffentlicht.
+              Leer lassen, bis bekannt.
+            </span>
+          )}
+        </>
       )}
     </fieldset>
   );
